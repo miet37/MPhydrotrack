@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HydroTrack – Nawodnienie</title>
+    
+    <!-- Konfiguracja PWA i trybu pełnoekranowego na iOS i Android -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="HydroTrack">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0284c7">
+
+    <!-- Dynamiczne linki ikon i manifestu (wypełniane przez skrypt inicjalizujący) -->
+    <link id="apple-icon" rel="apple-touch-icon" href="">
+    <link id="favicon" rel="icon" type="image/png" href="">
+    <link id="pwa-manifest" rel="manifest" href="">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Tone.js do delikatnych powiadomień dźwiękowych -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        water: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            200: '#bae6fd',
+                            300: '#7dd3fc',
+                            400: '#38bdf8',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            800: '#075985',
+                            900: '#0c4a6e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Stylizacja paska przewijania i zachowania mobilnego */
+        body {
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+            user-select: none;
+        }
+
+        /* Animacja falującej wody wewnątrz okręgu */
+        .wave-container {
+            position: relative;
+            overflow: hidden;
+            transform: translate3d(0, 0, 0);
+        }
+
+        .wave {
+            position: absolute;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            border-radius: 42%;
+            transition: top 0.8s cubic-bezier(0.25, 1, 0.5, 1);
+            animation: waveRotate 8s linear infinite;
+        }
+
+        .wave-back {
+            opacity: 0.45;
+            border-radius: 38%;
+            animation: waveRotate 11s linear infinite reverse;
+        }
+
+        @keyframes waveRotate {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Ukrycie paska przewijania dla czystego wyglądu */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Bezpieczne marginesy dla urządzeń z notchem (iPhone) */
+        .pt-safe {
+            padding-top: max(1rem, env(safe-area-inset-top));
+        }
+        .pb-safe {
+            padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+        }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans min-h-screen flex flex-col justify-between transition-colors duration-300">
+
+    <!-- Powiadomienie typu Toast (zamiast alert) -->
+    <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-4 w-[90%] max-w-sm">
+        <div class="bg-slate-900/95 dark:bg-slate-800/95 text-white px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md flex items-center gap-3 border border-white/10">
+            <span id="toast-icon" class="text-sky-400 text-lg">💧</span>
+            <p id="toast-msg" class="text-sm font-medium leading-snug"></p>
+        </div>
+    </div>
+
+    <!-- Główny kontener aplikacji -->
+    <div class="w-full max-w-md mx-auto flex-1 flex flex-col px-4 pt-safe pb-safe">
+        
+        <!-- Nagłówek -->
+        <header class="flex items-center justify-between py-3">
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
+                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-extrabold tracking-tight leading-none">HydroTrack</h1>
+                    <p id="current-date-display" class="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium"></p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+                <!-- Przycisk motyw ciemny/jasny -->
+                <button onclick="toggleTheme()" aria-label="Zmień motyw" class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition">
+                    <svg id="theme-icon-sun" class="w-5 h-5 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+                    </svg>
+                    <svg id="theme-icon-moon" class="w-5 h-5 block dark:hidden text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                    </svg>
+                </button>
+
+                <!-- Przycisk Instrukcja PWA -->
+                <button onclick="openModal('modal-pwa')" aria-label="Jak zainstalować aplikację" class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-sky-600 dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                    </svg>
+                </button>
+
+                <!-- Przycisk Ustawienia -->
+                <button onclick="openModal('modal-settings')" aria-label="Ustawienia" class="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- Główna treść (Zakładki) -->
+        <main class="flex-1 flex flex-col gap-5 mt-2">
+            
+            <!-- ZAKŁADKA 1: DZISIAJ -->
+            <section id="tab-today" class="flex flex-col gap-5">
+                
+                <!-- Karta wizualizacji postępu -->
+                <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-sm border border-slate-200/70 dark:border-slate-800 flex flex-col items-center relative">
+                    
+                    <!-- Pasek statusu przypomnienia na górze karty -->
+                    <div id="reminder-pill" onclick="switchTab('reminders')" class="cursor-pointer mb-4 px-3.5 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800/80 text-xs font-medium flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition">
+                        <span id="reminder-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                        <span id="reminder-pill-text">Przypomnienia wyłączone</span>
+                    </div>
+
+                    <!-- Okrągły wskaźnik z falującą wodą -->
+                    <div class="wave-container w-52 h-52 sm:w-56 sm:h-56 rounded-full border-4 border-sky-100 dark:border-slate-800 bg-sky-50/50 dark:bg-slate-950 shadow-inner flex flex-col items-center justify-center">
+                        <!-- Fala tylna i przednia -->
+                        <div id="wave-back" class="wave wave-back bg-sky-300 dark:bg-sky-700" style="top: 100%;"></div>
+                        <div id="wave-front" class="wave bg-gradient-to-b from-sky-400 to-blue-600 dark:from-sky-500 dark:to-blue-700" style="top: 100%;"></div>
+
+                        <!-- Tekst na środku okręgu -->
+                        <div class="relative z-10 text-center px-3 drop-shadow-sm">
+                            <span id="percent-display" class="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-800 dark:text-white transition-colors">0%</span>
+                            <div class="mt-1 flex items-baseline justify-center gap-1 font-bold text-slate-700 dark:text-slate-100">
+                                <span id="current-ml-display" class="text-lg">0</span>
+                                <span class="text-xs opacity-80">/ <span id="goal-ml-display">2000</span> ml</span>
+                            </div>
+                            <p id="remaining-display" class="text-[11px] font-medium mt-1 text-slate-600 dark:text-slate-300">Pozostało 2000 ml</p>
+                        </div>
+                    </div>
+
+                    <!-- Przycisk cofnięcia ostatniego wpisu -->
+                    <button id="undo-btn" onclick="undoLastEntry()" disabled class="mt-4 text-xs font-semibold text-slate-400 dark:text-slate-500 disabled:opacity-40 enabled:text-sky-600 dark:enabled:text-sky-400 enabled:hover:underline flex items-center gap-1 py-1 px-3 rounded-lg transition">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                        </svg>
+                        Cofnij ostatni wpis
+                    </button>
+                </div>
+
+                <!-- Szybkie dodawanie wody -->
+                <div>
+                    <div class="flex items-center justify-between mb-2.5 px-1">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Szybkie dodawanie</h2>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <button onclick="addWater(100, 'Łyk / Mała filiżanka')" class="bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl flex flex-col items-center justify-center gap-1 active:scale-95 transition shadow-sm">
+                            <span class="text-xl">☕</span>
+                            <span class="text-sm font-bold text-sky-600 dark:text-sky-400">+100 ml</span>
+                            <span class="text-[11px] text-slate-400">Filiżanka</span>
+                        </button>
+
+                        <button onclick="addWater(250, 'Szklanka wody')" class="bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl flex flex-col items-center justify-center gap-1 active:scale-95 transition shadow-sm">
+                            <span class="text-xl">🥛</span>
+                            <span class="text-sm font-bold text-sky-600 dark:text-sky-400">+250 ml</span>
+                            <span class="text-[11px] text-slate-400">Szklanka</span>
+                        </button>
+
+                        <button onclick="addWater(500, 'Mała butelka')" class="bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-slate-800/80 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl flex flex-col items-center justify-center gap-1 active:scale-95 transition shadow-sm">
+                            <span class="text-xl">🧴</span>
+                            <span class="text-sm font-bold text-sky-600 dark:text-sky-400">+500 ml</span>
+                            <span class="text-[11px] text-slate-400">Butelka</span>
+                        </button>
+
+                        <button onclick="openModal('modal-custom')" class="bg-gradient-to-br from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white p-3.5 rounded-2xl flex flex-col items-center justify-center gap-1 active:scale-95 transition shadow-md shadow-sky-500/20">
+                            <span class="text-xl font-bold">+</span>
+                            <span class="text-sm font-bold">Własna</span>
+                            <span class="text-[11px] text-sky-100">Ilość ml</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Historia dzisiejszych wpisów -->
+                <div class="bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-bold text-slate-800 dark:text-slate-100">Dzisiejsza historia</h2>
+                        <span id="entries-count" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">0 wpisów</span>
+                    </div>
+                    
+                    <div id="today-history-list" class="flex flex-col gap-2 max-h-56 overflow-y-auto no-scrollbar">
+                        <!-- Elementy renderowane dynamicznie -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- ZAKŁADKA 2: PRZYPOMNIENIA -->
+            <section id="tab-reminders" class="hidden flex-col gap-4">
+                <div class="bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-bold">Przypomnienia o piciu</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Regularne nawodnienie przez cały dzień</p>
+                        </div>
+                        <!-- Przełącznik ON/OFF -->
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="reminder-toggle" onchange="toggleReminders()" class="sr-only peer">
+                            <div class="w-12 h-7 bg-slate-200 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-sky-500"></div>
+                        </label>
+                    </div>
+
+                    <!-- Licznik czasu do kolejnego przypomnienia -->
+                    <div id="countdown-box" class="mt-5 p-4 rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-100 dark:border-sky-900/50 text-center">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">Następne przypomnienie za</p>
+                        <p id="countdown-timer" class="text-3xl font-extrabold text-sky-600 dark:text-sky-400 mt-1 font-mono">--:--</p>
+                    </div>
+
+                    <!-- Wybór interwału -->
+                    <div class="mt-5">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">Częstotliwość przypomnień</label>
+                        <div class="grid grid-cols-3 gap-2" id="interval-buttons">
+                            <button type="button" data-mins="30" onclick="setReminderInterval(30)" class="interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border transition">Co 30 min</button>
+                            <button type="button" data-mins="60" onclick="setReminderInterval(60)" class="interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border transition">Co 1 godz.</button>
+                            <button type="button" data-mins="90" onclick="setReminderInterval(90)" class="interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border transition">Co 1.5 godz.</button>
+                            <button type="button" data-mins="120" onclick="setReminderInterval(120)" class="interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border transition">Co 2 godz.</button>
+                            <button type="button" data-mins="180" onclick="setReminderInterval(180)" class="interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border transition">Co 3 godz.</button>
+                            <button type="button" data-mins="1" onclick="setReminderInterval(1)" class="interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border transition">1 min (test)</button>
+                        </div>
+                    </div>
+
+                    <!-- Opcja dźwięku -->
+                    <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                        <div>
+                            <p class="text-sm font-semibold">Delikatny sygnał dźwiękowy</p>
+                            <p class="text-xs text-slate-400">Dźwięk kropli przy otwartej aplikacji</p>
+                        </div>
+                        <input type="checkbox" id="sound-toggle" onchange="toggleSound()" class="w-5 h-5 accent-sky-500 rounded cursor-pointer">
+                    </div>
+
+                    <!-- Uprawnienia i test powiadomień systemowych -->
+                    <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2.5">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-slate-500 dark:text-slate-400">Status powiadomień systemowych:</span>
+                            <span id="notif-permission-status" class="font-bold text-slate-700 dark:text-slate-200">Sprawdzanie...</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 mt-1">
+                            <button onclick="requestNotificationPermission()" class="py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold transition">
+                                Poproś o zgodę
+                            </button>
+                            <button onclick="triggerReminderAlert(true)" class="py-2.5 px-3 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition shadow-sm">
+                                Wyślij testowe
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-slate-400 leading-relaxed mt-1">
+                            Wskazówka: Na iPhone powiadomienia działają dopiero po dodaniu aplikacji do ekranu głównego (ikona telefonu w górnym rogu).
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ZAKŁADKA 3: STATYSTYKI 7 DNI -->
+            <section id="tab-stats" class="hidden flex-col gap-4">
+                <div class="bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-slate-200/70 dark:border-slate-800">
+                    <h2 class="text-base font-bold">Ostatnie 7 dni</h2>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Twój postęp względem dziennego celu</p>
+
+                    <!-- Wykres słupkowy 7 dni -->
+                    <div id="weekly-chart" class="mt-6 h-48 flex items-end justify-between gap-2 pt-6 pb-2 px-1 border-b border-slate-100 dark:border-slate-800">
+                        <!-- Słupki renderowane dynamicznie -->
+                    </div>
+
+                    <!-- Podsumowanie liczbowe -->
+                    <div class="grid grid-cols-2 gap-3 mt-5">
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60">
+                            <p class="text-xs text-slate-400">Średnia dzienna</p>
+                            <p id="stat-avg" class="text-lg font-extrabold text-sky-600 dark:text-sky-400 mt-0.5">0 ml</p>
+                        </div>
+                        <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60">
+                            <p class="text-xs text-slate-400">Osiągnięty cel</p>
+                            <p id="stat-days-met" class="text-lg font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">0 / 7 dni</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+
+        <!-- Dolna nawigacja (styl natywnej aplikacji mobilnej) -->
+        <nav class="mt-5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-1.5 grid grid-cols-3 gap-1 shadow-sm sticky bottom-3 z-20">
+            <button onclick="switchTab('today')" id="nav-today" class="nav-btn py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-bold transition bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+                </svg>
+                <span>Dzisiaj</span>
+            </button>
+
+            <button onclick="switchTab('reminders')" id="nav-reminders" class="nav-btn py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-bold transition text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/>
+                </svg>
+                <span>Przypomnienia</span>
+            </button>
+
+            <button onclick="switchTab('stats')" id="nav-stats" class="nav-btn py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-bold transition text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                </svg>
+                <span>Statystyki</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- MODAL 1: Własna ilość wody -->
+    <div id="modal-custom" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800">
+            <h3 class="text-lg font-extrabold">Dodaj własną ilość</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Wpisz ilość wypitej wody w mililitrach (ml)</p>
+            
+            <div class="mt-4">
+                <input type="number" id="custom-ml-input" inputmode="numeric" placeholder="np. 350" min="10" max="5000" class="w-full px-4 py-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-lg font-bold text-center focus:outline-none focus:ring-2 focus:ring-sky-500">
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 mt-5">
+                <button onclick="closeModal('modal-custom')" class="py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300">Anuluj</button>
+                <button onclick="submitCustomWater()" class="py-3 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-bold shadow-md shadow-sky-500/20">Dodaj</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Ustawienia dziennego celu -->
+    <div id="modal-settings" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800">
+            <h3 class="text-lg font-extrabold">Ustawienia celu</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Dostosuj swój dzienny cel nawodnienia</p>
+            
+            <div class="mt-4">
+                <label class="block text-xs font-bold text-slate-400 mb-1.5">Dzienny cel (ml)</label>
+                <input type="number" id="goal-ml-input" inputmode="numeric" step="50" min="500" max="10000" class="w-full px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-lg font-bold text-center focus:outline-none focus:ring-2 focus:ring-sky-500">
+                
+                <!-- Szybkie presety celu -->
+                <div class="flex justify-center gap-2 mt-3">
+                    <button type="button" onclick="document.getElementById('goal-ml-input').value = 1500" class="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/40">1500 ml</button>
+                    <button type="button" onclick="document.getElementById('goal-ml-input').value = 2000" class="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/40">2000 ml</button>
+                    <button type="button" onclick="document.getElementById('goal-ml-input').value = 2500" class="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/40">2500 ml</button>
+                    <button type="button" onclick="document.getElementById('goal-ml-input').value = 3000" class="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/40">3000 ml</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 mt-6">
+                <button onclick="closeModal('modal-settings')" class="py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300">Anuluj</button>
+                <button onclick="saveSettings()" class="py-3 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-bold shadow-md shadow-sky-500/20">Zapisz</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Instrukcja instalacji PWA na telefonie -->
+    <div id="modal-pwa" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[85vh] overflow-y-auto">
+            <div class="flex items-center gap-3 mb-3">
+                <div class="w-10 h-10 rounded-2xl bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 flex items-center justify-center text-xl">📲</div>
+                <div>
+                    <h3 class="text-lg font-extrabold leading-tight">Dodaj na ekran główny</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">Używaj jak natywnej aplikacji</p>
+                </div>
+            </div>
+
+            <div class="space-y-4 mt-4 text-xs leading-relaxed">
+                <!-- iOS Safari -->
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60">
+                    <p class="font-bold text-sm text-slate-800 dark:text-white mb-1.5">🍎 iPhone / iPad (Safari)</p>
+                    <ol class="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-300">
+                        <li>Otwórz tę stronę w przeglądarce <strong>Safari</strong>.</li>
+                        <li>Stuknij ikonę <strong>Udostępnij</strong> (kwadrat ze strzałką w górę na dole ekranu).</li>
+                        <li>Przewiń w dół i wybierz <strong>„Do ekranu początkowego”</strong>.</li>
+                        <li>Stuknij <strong>„Dodaj”</strong> w prawym górnym rogu.</li>
+                    </ol>
+                </div>
+
+                <!-- Android Chrome -->
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60">
+                    <p class="font-bold text-sm text-slate-800 dark:text-white mb-1.5">🤖 Android (Chrome)</p>
+                    <ol class="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-300">
+                        <li>Otwórz stronę w przeglądarce <strong>Google Chrome</strong>.</li>
+                        <li>Stuknij ikonę menu <strong>⋮</strong> (trzy kropki w prawym górnym rogu).</li>
+                        <li>Wybierz <strong>„Dodaj do ekranu głównego”</strong> lub <strong>„Zainstaluj aplikację”</strong>.</li>
+                        <li>Potwierdź, stukając <strong>„Dodaj”</strong>.</li>
+                    </ol>
+                </div>
+            </div>
+
+            <button onclick="closeModal('modal-pwa')" class="w-full mt-5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-bold shadow-md shadow-sky-500/20">Rozumiem</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. KONFIGURACJA PWA: DYNAMICZNA IKONA PNG ORAZ MANIFEST JSON
+         * Generujemy ikonę na elemencie <canvas>, konwertujemy do PNG Data URL,
+         * a następnie podpinamy pod apple-touch-icon oraz dynamiczny Manifest PWA.
+         * ============================================================================
+         */
+        function initPWA() {
+            try {
+                // Rysowanie ikony 512x512 na płótnie (Canvas) dla pełnej kompatybilności z iOS i Android
+                const canvas = document.createElement('canvas');
+                canvas.width = 512;
+                canvas.height = 512;
+                const ctx = canvas.getContext('2d');
+
+                // Tło gradientowe z zaokrąglonymi rogami
+                const grad = ctx.createLinearGradient(0, 0, 512, 512);
+                grad.addColorStop(0, '#38bdf8');
+                grad.addColorStop(1, '#0284c7');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 512, 512);
+
+                // Biała kropla wody na środku
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.moveTo(256, 105);
+                ctx.bezierCurveTo(256, 105, 145, 235, 145, 310);
+                ctx.arc(256, 310, 111, Math.PI, 0, true);
+                ctx.bezierCurveTo(367, 235, 256, 105, 256, 105);
+                ctx.closePath();
+                ctx.fill();
+
+                // Delikatny błysk na kropli
+                ctx.fillStyle = 'rgba(2, 132, 199, 0.25)';
+                ctx.beginPath();
+                ctx.arc(220, 325, 22, 0, Math.PI * 2);
+                ctx.fill();
+
+                const iconDataUrl = canvas.toDataURL('image/png');
+
+                // Podpięcie ikony pod iOS oraz Favicon
+                document.getElementById('apple-icon').href = iconDataUrl;
+                document.getElementById('favicon').href = iconDataUrl;
+
+                // Tworzenie dynamicznego pliku manifest.json jako Blob URL
+                const manifest = {
+                    name: 'HydroTrack – Monitor Nawodnienia',
+                    short_name: 'HydroTrack',
+                    description: 'Prosty monitor wypitej wody z przypomnieniami.',
+                    start_url: window.location.href.split('#')[0],
+                    display: 'standalone',
+                    orientation: 'portrait',
+                    background_color: '#0f172a',
+                    theme_color: '#0284c7',
+                    icons: [
+                        {
+                            src: iconDataUrl,
+                            sizes: '512x512',
+                            type: 'image/png',
+                            purpose: 'any maskable'
+                        }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+                document.getElementById('pwa-manifest').href = manifestUrl;
+            } catch (err) {
+                console.warn('Nie udało się zainicjować dynamicznego manifestu PWA:', err);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 2. STAN APLIKACJI I ZARZĄDZANIE PAMIĘCIĄ (LOCALSTORAGE)
+         * ============================================================================
+         */
+        const STORAGE_KEY = 'hydrotrack_app_data_v1';
+
+        let appState = {
+            dailyGoal: 2000,
+            theme: 'light',
+            // Struktura: { "YYYY-MM-DD": [ { id, amount, label, time } ] }
+            history: {},
+            reminders: {
+                enabled: false,
+                intervalMinutes: 60,
+                nextTimestamp: null,
+                soundEnabled: true
+            }
+        };
+
+        // Zwraca dzisiejszą datę w lokalnym formacie YYYY-MM-DD
+        function getTodayKey(offsetDays = 0) {
+            const d = new Date();
+            d.setDate(d.getDate() + offsetDays);
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    appState = {
+                        ...appState,
+                        ...parsed,
+                        reminders: { ...appState.reminders, ...(parsed.reminders || {}) }
+                    };
+                } else {
+                    // Dopasowanie motywu do preferencji systemowych przy pierwszym uruchomieniu
+                    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+                        appState.theme = 'dark';
+                    }
+                }
+            } catch (e) {
+                console.error('Błąd odczytu danych z localStorage:', e);
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                console.error('Błąd zapisu danych do localStorage:', e);
+                showToast('Nie udało się zapisać danych w pamięci urządzenia.', '⚠️');
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 3. LOGIKA DODAWANIA, USUWANIA I COFANIA WODY
+         * ============================================================================
+         */
+        function addWater(amount, label = 'Woda') {
+            const parsedAmount = parseInt(amount, 10);
+            if (isNaN(parsedAmount) || parsedAmount <= 0) return;
+
+            const today = getTodayKey();
+            if (!appState.history[today]) {
+                appState.history[today] = [];
+            }
+
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+
+            const entry = {
+                id: Date.now() + Math.random().toString(16).slice(2),
+                amount: parsedAmount,
+                label: label,
+                time: timeStr
+            };
+
+            appState.history[today].unshift(entry);
+
+            // Reset licznika przypomnień po wypiciu wody (jeśli przypomnienia są aktywne)
+            if (appState.reminders.enabled) {
+                scheduleNextReminder();
+            }
+
+            saveState();
+            renderAll();
+
+            const totalToday = getTodayTotal();
+            if (totalToday >= appState.dailyGoal && (totalToday - parsedAmount) < appState.dailyGoal) {
+                showToast('Brawo! Osiągnąłeś dzisiejszy cel nawodnienia! 🎉', '🏆');
+                playWaterSound(true);
+            } else {
+                showToast(`Dodano +${parsedAmount} ml`, '💧');
+            }
+        }
+
+        function deleteEntry(id) {
+            const today = getTodayKey();
+            if (!appState.history[today]) return;
+
+            appState.history[today] = appState.history[today].filter(item => item.id !== id);
+            saveState();
+            renderAll();
+            showToast('Usunięto wpis', '🗑️');
+        }
+
+        function undoLastEntry() {
+            const today = getTodayKey();
+            if (!appState.history[today] || appState.history[today].length === 0) return;
+
+            const removed = appState.history[today].shift();
+            saveState();
+            renderAll();
+            showToast(`Cofnięto wpis (+${removed.amount} ml)`, '↩️');
+        }
+
+        function getTodayTotal() {
+            const today = getTodayKey();
+            const entries = appState.history[today] || [];
+            return entries.reduce((sum, item) => sum + item.amount, 0);
+        }
+
+        function submitCustomWater() {
+            const input = document.getElementById('custom-ml-input');
+            const val = parseInt(input.value, 10);
+            if (!val || val < 10 || val > 5000) {
+                showToast('Wpisz wartość od 10 do 5000 ml', '⚠️');
+                return;
+            }
+            addWater(val, 'Własna porcja');
+            input.value = '';
+            closeModal('modal-custom');
+        }
+
+        /**
+         * ============================================================================
+         * 4. POWIADOMIENIA, DŹWIĘK (TONE.JS) I ODLICZANIE
+         * ============================================================================
+         */
+        let countdownIntervalId = null;
+
+        function playWaterSound(isCelebration = false) {
+            if (!appState.reminders.soundEnabled || typeof Tone === 'undefined') return;
+            try {
+                Tone.start();
+                const synth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.01, decay: 0.2, sustain: 0.05, release: 0.4 }
+                }).toDestination();
+
+                const now = Tone.now();
+                if (isCelebration) {
+                    synth.triggerAttackRelease('C5', '16n', now);
+                    synth.triggerAttackRelease('E5', '16n', now + 0.12);
+                    synth.triggerAttackRelease('G5', '8n', now + 0.24);
+                } else {
+                    // Delikatny dwuton przypominający kroplę
+                    synth.triggerAttackRelease('E5', '16n', now);
+                    synth.triggerAttackRelease('A5', '16n', now + 0.12);
+                }
+            } catch (e) {
+                console.warn('Dźwięk zablokowany przez przeglądarkę przed interakcją użytkownika.');
+            }
+        }
+
+        async function requestNotificationPermission() {
+            if (!('Notification' in window)) {
+                showToast('Ta przeglądarka nie obsługuje powiadomień systemowych.', '⚠️');
+                updatePermissionBadge();
+                return false;
+            }
+
+            try {
+                const permission = await Notification.requestPermission();
+                updatePermissionBadge();
+                if (permission === 'granted') {
+                    showToast('Zgoda na powiadomienia przyznana!', '🔔');
+                    return true;
+                } else {
+                    showToast('Brak zgody na powiadomienia systemowe.', '🔕');
+                    return false;
+                }
+            } catch (e) {
+                console.error('Błąd zapytania o powiadomienia:', e);
+                return false;
+            }
+        }
+
+        function updatePermissionBadge() {
+            const el = document.getElementById('notif-permission-status');
+            if (!('Notification' in window)) {
+                el.textContent = 'Nieobsługiwane';
+                el.className = 'font-bold text-slate-400';
+                return;
+            }
+            const perm = Notification.permission;
+            if (perm === 'granted') {
+                el.textContent = 'Włączone ✓';
+                el.className = 'font-bold text-emerald-600 dark:text-emerald-400';
+            } else if (perm === 'denied') {
+                el.textContent = 'Zablokowane ✕';
+                el.className = 'font-bold text-rose-500';
+            } else {
+                el.textContent = 'Wymaga zgody';
+                el.className = 'font-bold text-amber-500';
+            }
+        }
+
+        function scheduleNextReminder() {
+            const ms = appState.reminders.intervalMinutes * 60 * 1000;
+            appState.reminders.nextTimestamp = Date.now() + ms;
+            saveState();
+        }
+
+        async function toggleReminders() {
+            const isChecked = document.getElementById('reminder-toggle').checked;
+            appState.reminders.enabled = isChecked;
+
+            if (isChecked) {
+                if ('Notification' in window && Notification.permission === 'default') {
+                    await requestNotificationPermission();
+                }
+                scheduleNextReminder();
+                showToast(`Przypomnienia włączone (co ${appState.reminders.intervalMinutes} min)`, '⏰');
+            } else {
+                appState.reminders.nextTimestamp = null;
+                showToast('Przypomnienia wyłączone', '🔕');
+            }
+
+            saveState();
+            renderRemindersUI();
+        }
+
+        function setReminderInterval(mins) {
+            appState.reminders.intervalMinutes = mins;
+            if (appState.reminders.enabled) {
+                scheduleNextReminder();
+            }
+            saveState();
+            renderRemindersUI();
+        }
+
+        function toggleSound() {
+            appState.reminders.soundEnabled = document.getElementById('sound-toggle').checked;
+            saveState();
+            if (appState.reminders.soundEnabled) {
+                playWaterSound(false);
+            }
+        }
+
+        function triggerReminderAlert(isTest = false) {
+            playWaterSound(false);
+            const title = isTest ? 'Test przypomnienia – HydroTrack' : 'Czas na szklankę wody! 💧';
+            const body = `Wypiłeś dziś ${getTodayTotal()} z ${appState.dailyGoal} ml. Uzupełnij płyny!`;
+
+            showToast(title, '💧');
+
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                    new Notification(title, {
+                        body: body,
+                        icon: document.getElementById('apple-icon').href
+                    });
+                } catch (e) {
+                    console.warn('Nie udało się wyświetlić systemowego powiadomienia:', e);
+                }
+            }
+        }
+
+        function startCountdownLoop() {
+            if (countdownIntervalId) clearInterval(countdownIntervalId);
+
+            countdownIntervalId = setInterval(() => {
+                const timerEl = document.getElementById('countdown-timer');
+                const pillTextEl = document.getElementById('reminder-pill-text');
+
+                if (!appState.reminders.enabled || !appState.reminders.nextTimestamp) {
+                    timerEl.textContent = '--:--';
+                    pillTextEl.textContent = 'Przypomnienia wyłączone';
+                    return;
+                }
+
+                const diff = appState.reminders.nextTimestamp - Date.now();
+
+                if (diff <= 0) {
+                    triggerReminderAlert(false);
+                    scheduleNextReminder();
+                    return;
+                }
+
+                const totalSecs = Math.floor(diff / 1000);
+                const hrs = Math.floor(totalSecs / 3600);
+                const mins = Math.floor((totalSecs % 3600) / 60);
+                const secs = totalSecs % 60;
+
+                const formatted = hrs > 0
+                    ? `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+                    : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+                timerEl.textContent = formatted;
+                pillTextEl.textContent = `Następna szklanka za ${formatted}`;
+            }, 1000);
+        }
+
+        /**
+         * ============================================================================
+         * 5. RENDEROWANIE INTERFEJSU, STATYSTYK I NAWIGACJI
+         * ============================================================================
+         */
+        function renderAll() {
+            renderTodayView();
+            renderRemindersUI();
+            renderWeeklyStats();
+        }
+
+        function renderTodayView() {
+            // Wyświetlanie sformatowanej daty
+            const now = new Date();
+            const dateOptions = { weekday: 'long', day: 'numeric', month: 'long' };
+            const dateStr = now.toLocaleDateString('pl-PL', dateOptions);
+            document.getElementById('current-date-display').textContent = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
+
+            const total = getTodayTotal();
+            const goal = appState.dailyGoal;
+            const rawPercent = Math.round((total / goal) * 100);
+            const clampedPercent = Math.min(100, Math.max(0, rawPercent));
+
+            document.getElementById('percent-display').textContent = `${rawPercent}%`;
+            document.getElementById('current-ml-display').textContent = total;
+            document.getElementById('goal-ml-display').textContent = goal;
+
+            const remaining = Math.max(0, goal - total);
+            document.getElementById('remaining-display').textContent = remaining > 0
+                ? `Pozostało ${remaining} ml`
+                : 'Dzienny cel osiągnięty! 🎉';
+
+            // Pozycja fali (100% oznacza pusty okrąg na dole, 0% pełny na górze)
+            const waveTop = 100 - clampedPercent;
+            document.getElementById('wave-front').style.top = `${waveTop}%`;
+            document.getElementById('wave-back').style.top = `${Math.max(0, waveTop - 3)}%`;
+
+            // Zmiana koloru tekstu w środku fali, gdy woda zakrywa środek okręgu
+            const percentEl = document.getElementById('percent-display');
+            if (clampedPercent >= 52) {
+                percentEl.classList.remove('text-slate-800', 'dark:text-white');
+                percentEl.classList.add('text-white');
+            } else {
+                percentEl.classList.add('text-slate-800', 'dark:text-white');
+                percentEl.classList.remove('text-white');
+            }
+
+            // Lista dzisiejszych wpisów
+            const today = getTodayKey();
+            const entries = appState.history[today] || [];
+            document.getElementById('entries-count').textContent = `${entries.length} ${entries.length === 1 ? 'wpis' : (entries.length >= 2 && entries.length <= 4 ? 'wpisy' : 'wpisów')}`;
+            document.getElementById('undo-btn').disabled = entries.length === 0;
+
+            const listEl = document.getElementById('today-history-list');
+            if (entries.length === 0) {
+                listEl.innerHTML = `
+                    <div class="py-6 text-center text-xs text-slate-400 dark:text-slate-500">
+                        Brak wpisów dzisiaj. Wybierz porcję powyżej, aby zacząć! 💧
+                    </div>
+                `;
+            } else {
+                listEl.innerHTML = entries.map(item => `
+                    <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-xl bg-sky-100 dark:bg-sky-900/50 text-sky-600 dark:text-sky-400 flex items-center justify-center text-sm font-bold">💧</span>
+                            <div>
+                                <p class="text-sm font-bold text-slate-800 dark:text-slate-100">+${item.amount} ml</p>
+                                <p class="text-[11px] text-slate-400">${item.label} • ${item.time}</p>
+                            </div>
+                        </div>
+                        <button onclick="deleteEntry('${item.id}')" aria-label="Usuń wpis" class="p-2 text-slate-400 hover:text-rose-500 rounded-xl transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function renderRemindersUI() {
+            document.getElementById('reminder-toggle').checked = appState.reminders.enabled;
+            document.getElementById('sound-toggle').checked = appState.reminders.soundEnabled;
+
+            const dot = document.getElementById('reminder-dot');
+            if (appState.reminders.enabled) {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+            }
+
+            // Podświetlenie aktywnego interwału
+            document.querySelectorAll('.interval-btn').forEach(btn => {
+                const mins = parseInt(btn.dataset.mins, 10);
+                if (mins === appState.reminders.intervalMinutes) {
+                    btn.className = 'interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border border-sky-500 bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 transition';
+                } else {
+                    btn.className = 'interval-btn py-2.5 px-3 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition';
+                }
+            });
+
+            updatePermissionBadge();
+        }
+
+        function renderWeeklyStats() {
+            const chartEl = document.getElementById('weekly-chart');
+            const dayNames = ['Nd', 'Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb'];
+            let sum7Days = 0;
+            let daysMet = 0;
+            let barsHtml = '';
+
+            for (let i = 6; i >= 0; i--) {
+                const dateKey = getTodayKey(-i);
+                const d = new Date();
+                d.setDate(d.getDate() - i);
+                const dayLabel = i === 0 ? 'Dziś' : dayNames[d.getDay()];
+
+                const entries = appState.history[dateKey] || [];
+                const total = entries.reduce((acc, item) => acc + item.amount, 0);
+                sum7Days += total;
+                if (total >= appState.dailyGoal) daysMet++;
+
+                const pct = Math.min(100, Math.round((total / appState.dailyGoal) * 100));
+                const barColor = total >= appState.dailyGoal
+                    ? 'bg-emerald-500'
+                    : (i === 0 ? 'bg-sky-500' : 'bg-sky-400/70 dark:bg-sky-600/70');
+
+                barsHtml += `
+                    <div class="flex-1 flex flex-col items-center h-full justify-end gap-1.5">
+                        <span class="text-[10px] font-bold text-slate-400">${total > 0 ? (total / 1000).toFixed(1) + 'l' : ''}</span>
+                        <div class="w-full max-w-[32px] h-32 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-end overflow-hidden p-0.5">
+                            <div class="w-full rounded-lg transition-all duration-500 ${barColor}" style="height: ${Math.max(4, pct)}%"></div>
+                        </div>
+                        <span class="text-[11px] font-bold ${i === 0 ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'}">${dayLabel}</span>
+                    </div>
+                `;
+            }
+
+            chartEl.innerHTML = barsHtml;
+            document.getElementById('stat-avg').textContent = `${Math.round(sum7Days / 7)} ml`;
+            document.getElementById('stat-days-met').textContent = `${daysMet} / 7 dni`;
+        }
+
+        /**
+         * ============================================================================
+         * 6. POMOCNICZE FUNKCJE UI (ZAKŁADKI, MODALE, MOTYW, TOAST)
+         * ============================================================================
+         */
+        function switchTab(tabName) {
+            ['today', 'reminders', 'stats'].forEach(name => {
+                const section = document.getElementById(`tab-${name}`);
+                const navBtn = document.getElementById(`nav-${name}`);
+
+                if (name === tabName) {
+                    section.classList.remove('hidden');
+                    section.classList.add('flex');
+                    navBtn.className = 'nav-btn py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-bold transition bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400';
+                } else {
+                    section.classList.add('hidden');
+                    section.classList.remove('flex');
+                    navBtn.className = 'nav-btn py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-bold transition text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50';
+                }
+            });
+
+            if (tabName === 'stats') renderWeeklyStats();
+        }
+
+        function openModal(id) {
+            if (id === 'modal-settings') {
+                document.getElementById('goal-ml-input').value = appState.dailyGoal;
+            }
+            const modal = document.getElementById(id);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveSettings() {
+            const val = parseInt(document.getElementById('goal-ml-input').value, 10);
+            if (!val || val < 500 || val > 10000) {
+                showToast('Wpisz cel z przedziału 500 – 10000 ml', '⚠️');
+                return;
+            }
+            appState.dailyGoal = val;
+            saveState();
+            renderAll();
+            closeModal('modal-settings');
+            showToast(`Nowy cel: ${val} ml`, '🎯');
+        }
+
+        function applyTheme() {
+            const html = document.documentElement;
+            if (appState.theme === 'dark') {
+                html.classList.add('dark');
+            } else {
+                html.classList.remove('dark');
+            }
+        }
+
+        function toggleTheme() {
+            appState.theme = appState.theme === 'dark' ? 'light' : 'dark';
+            applyTheme();
+            saveState();
+        }
+
+        let toastTimeout = null;
+        function showToast(message, icon = '💧') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = message;
+            document.getElementById('toast-icon').textContent = icon;
+
+            toast.classList.remove('opacity-0', '-translate-y-4');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', '-translate-y-4');
+            }, 2600);
+        }
+
+        // Inicjalizacja aplikacji po załadowaniu strony
+        window.addEventListener('DOMContentLoaded', () => {
+            initPWA();
+            loadState();
+            applyTheme();
+            renderAll();
+            startCountdownLoop();
+        });
+    </script>
+</body>
+</html>
