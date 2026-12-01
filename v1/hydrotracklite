@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Woda PWA</title>
+
+  <!-- 1. KONFIGURACJA PWA (tryb pełnoekranowy na iOS i Android) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#0284c7">
+  <link id="manifest" rel="manifest">
+
+  <!-- 2. PROSTE STYLE (czysty CSS, zero frameworków) -->
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 400px;
+      margin: 40px auto;
+      padding: 0 20px;
+      text-align: center;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .licznik {
+      font-size: 3rem;
+      font-weight: bold;
+      color: #0284c7;
+      margin: 20px 0;
+    }
+    progress {
+      width: 100%;
+      height: 24px;
+      margin-bottom: 24px;
+    }
+    .przyciski {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 30px;
+    }
+    button {
+      padding: 12px 18px;
+      font-size: 1rem;
+      border: none;
+      border-radius: 8px;
+      background: #0284c7;
+      color: white;
+      cursor: pointer;
+    }
+    button:active { opacity: 0.8; }
+    button.reset { background: #64748b; }
+    .sekcja {
+      border-top: 1px solid #cbd5e1;
+      padding-top: 20px;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3. STRUKTURA HTML -->
+  <h1>💧 Tracker Wody</h1>
+  <div class="licznik"><span id="wypito">0</span> / 2000 ml</div>
+  <progress id="pasek" value="0" max="2000"></progress>
+
+  <div class="przyciski">
+    <button onclick="dodaj(250)">+250 ml</button>
+    <button onclick="dodaj(500)">+500 ml</button>
+    <button class="reset" onclick="resetuj()">Reset</button>
+  </div>
+
+  <div class="sekcja">
+    <button onclick="wlaczPrzypomnienia()">🔔 Przypominaj co godzinę</button>
+    <p id="status" style="font-size: 0.9rem; color: #475569;"></p>
+  </div>
+
+  <!-- 4. LOGIKA W CZYSTYM JAVASCRIPT -->
+  <script>
+    const CEL = 2000;
+    const dzis = new Date().toLocaleDateString(); // np. "30.11.2026"
+
+    // Odczyt danych z pamięci przeglądarki (localStorage)
+    let zapis = JSON.parse(localStorage.getItem('woda_dane')) || { data: dzis, ilosc: 0 };
+    if (zapis.data !== dzis) zapis = { data: dzis, ilosc: 0 }; // Nowy dzień = zerowanie
+
+    // Aktualizacja widoku na ekranie
+    function odswiezWidok() {
+      document.getElementById('wypito').textContent = zapis.ilosc;
+      document.getElementById('pasek').value = zapis.ilosc;
+      localStorage.setItem('woda_dane', JSON.stringify(zapis));
+    }
+
+    function dodaj(ml) {
+      zapis.ilosc += ml;
+      odswiezWidok();
+    }
+
+    function resetuj() {
+      zapis.ilosc = 0;
+      odswiezWidok();
+    }
+
+    // Obsługa powiadomień przeglądarkowych (Notifications API)
+    function wlaczPrzypomnienia() {
+      Notification.requestPermission().then(zgoda => {
+        if (zgoda === 'granted') {
+          document.getElementById('status').textContent = 'Przypomnienia aktywne (co 60 min)';
+          setInterval(() => {
+            new Notification('Czas na wodę! 💧', { body: 'Wypij szklankę wody.' });
+          }, 3600 * 1000);
+        } else {
+          document.getElementById('status').textContent = 'Brak zgody na powiadomienia.';
+        }
+      });
+    }
+
+    // Dynamiczny manifest PWA (pozwala otwierać stronę jak apkę bez osobnego pliku .json)
+    const manifest = {
+      name: "Tracker Wody",
+      short_name: "Woda",
+      start_url: ".",
+      display: "standalone",
+      background_color: "#f8fafc",
+      theme_color: "#0284c7",
+      icons: [{
+        src: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>",
+        sizes: "192x192",
+        type: "image/svg+xml"
+      }]
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+    document.getElementById('manifest').href = URL.createObjectURL(blob);
+
+    // Start aplikacji
+    odswiezWidok();
+  </script>
+</body>
+</html>
